@@ -1,0 +1,80 @@
+# OllyIA - esecuzione automatica sui server di GitHub.
+# Funziona anche a computer spento: gli avvisi arrivano su Telegram.
+#
+# Prima di attivarlo servono due segreti nel repository
+# (Settings -> Secrets and variables -> Actions -> New repository secret):
+#   TELEGRAM_BOT_TOKEN   il token che ti da' @BotFather
+#   TELEGRAM_CHAT_ID     il tuo id, te lo dice @userinfobot
+
+name: OllyIA
+
+on:
+  schedule:
+    # Scansione ogni due ore (orari in UTC: l'Italia e' avanti di 1 o 2 ore).
+    - cron: "0 */2 * * *"
+    # Report completo ogni mattina alle 06:00 UTC = 08:00 in Italia d'estate.
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      azione:
+        description: "Cosa eseguire adesso"
+        required: true
+        default: scan
+        type: choice
+        options: [scan, report, news]
+
+concurrency:
+  group: ollyia
+  cancel-in-progress: false
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # OllyIA usa solo la libreria standard: nessuna dipendenza da installare.
+      - name: Verifica configurazione
+        working-directory: ollyia
+        run: |
+          if [ ! -f config.toml ]; then
+            echo "config.toml assente: uso il modello di esempio."
+            python3 -m ollyia init config.toml
+          fi
+
+      # La memoria degli avvisi gia' inviati evita i doppioni tra un'esecuzione
+      # e l'altra. La cache e' il posto giusto: non sporca la cronologia del repo.
+      - name: Recupera la memoria degli avvisi
+        uses: actions/cache@v4
+        with:
+          path: ollyia/dati/stato.json
+          key: ollyia-stato-${{ github.run_id }}
+          restore-keys: ollyia-stato-
+
+      - name: Esegui OllyIA
+        working-directory: ollyia
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+        run: |
+          if [ "${{ github.event.schedule }}" = "0 6 * * *" ]; then
+            python3 -m ollyia report --invia
+          else
+            python3 -m ollyia "${{ inputs.azione || 'scan' }}"
+          fi
+
+      - name: Conserva il report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-ollyia
+          path: ollyia/dati/*.md
+          if-no-files-found: ignore
+          retention-days: 30

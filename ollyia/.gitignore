@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+dati/
+config.toml
+.cache/
