@@ -52,16 +52,18 @@ così non dipendi solo dalle testate generaliste.
 
 ## Installazione
 
-Serve solo **Python 3.11 o più recente**. Nessuna libreria da installare.
+Serve solo **Python 3.9 o più recente**. Nessuna libreria da installare.
 
-Per controllare cosa hai già installato, apri il Terminale e scrivi:
+Sui Mac Python c'è già: non devi installare niente. Per verificarlo apri il
+Terminale e scrivi:
 
 ```bash
 python3 --version
 ```
 
-Se risponde `Python 3.11` o superiore sei a posto. Altrimenti scarica Python
-da [python.org/downloads](https://www.python.org/downloads/).
+Qualunque numero da `3.9` in su va bene. Se il comando non esiste (succede su
+Windows o su Mac senza gli strumenti da sviluppatore), scarica Python da
+[python.org/downloads](https://www.python.org/downloads/).
 
 Poi, dalla cartella `ollyia` del progetto:
 
@@ -218,7 +220,7 @@ ollyia/
 │  ├─ analysis/             indicatori, motore a regole, radar notizie
 │  └─ notify/               Telegram, email
 ├─ strumenti/               generatore dell'esempio
-└─ tests/                   87 test, girano senza rete
+└─ tests/                   97 test, girano senza rete
 ```
 
 Per eseguire i test:

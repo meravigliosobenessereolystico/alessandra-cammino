@@ -3,6 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from ollyia.config import ConfigError, carica
 from ollyia.modello import CONFIG_ESEMPIO
@@ -96,3 +97,78 @@ class TestStato(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLettoreTomlDiRiserva(unittest.TestCase):
+    """Il lettore usato quando manca tomllib (Python precedenti al 3.11).
+
+    Il confronto e' fatto contro tomllib quando c'e': deve dare lo stesso
+    risultato, non uno simile.
+    """
+
+    def setUp(self):
+        from ollyia import toml_minimo
+        self.lettore = toml_minimo
+
+    def _confronta_con_tomllib(self, testo):
+        try:
+            import tomllib
+        except ImportError:
+            self.skipTest("tomllib non disponibile in questa versione di Python")
+        self.assertEqual(self.lettore.carica(testo), tomllib.loads(testo))
+
+    def test_legge_il_config_di_esempio_come_tomllib(self):
+        self._confronta_con_tomllib(CONFIG_ESEMPIO)
+
+    def test_liste_su_piu_righe(self):
+        self._confronta_con_tomllib('a = [\n  "uno",\n  "due",  # commento\n]\n')
+
+    def test_tipi_di_base(self):
+        self._confronta_con_tomllib(
+            'i = 42\nf = 3.5\nneg = -7\nvero = true\nfalso = false\n'
+            's = "ciao"\nletterale = \'grezza\'\n'
+        )
+
+    def test_cancelletto_dentro_una_stringa_non_e_un_commento(self):
+        self._confronta_con_tomllib('s = "prezzo #1"  # questo si\n')
+
+    def test_sequenze_di_escape(self):
+        self._confronta_con_tomllib('s = "riga\\nnuova e \\"virgolette\\""\n')
+
+    def test_elenchi_di_tabelle(self):
+        self._confronta_con_tomllib('[[p]]\nid = "uno"\n[[p]]\nid = "due"\n')
+
+    def test_tabelle_annidate(self):
+        self._confronta_con_tomllib('[a.b]\nx = 1\n[a.c]\ny = 2\n')
+
+    def test_rifiuta_i_file_malformati(self):
+        for testo in ('a = [1, 2\n', 'a = "ciao\n', 'ciao\n', 'a = pippo\n'):
+            with self.assertRaises(self.lettore.ErroreToml):
+                self.lettore.carica(testo)
+
+    def test_la_configurazione_funziona_anche_senza_tomllib(self):
+        """Simula un Python 3.9: tomllib assente, deve funzionare lo stesso."""
+        from ollyia import config as modulo_config
+        cartella = tempfile.TemporaryDirectory()
+        self.addCleanup(cartella.cleanup)
+        percorso = Path(cartella.name) / "config.toml"
+        percorso.write_text(CONFIG_ESEMPIO, encoding="utf-8")
+
+        with mock.patch.object(modulo_config, "tomllib", None):
+            configurazione = carica(percorso)
+        self.assertTrue(configurazione.cripto)
+        self.assertTrue(configurazione.azioni)
+        self.assertEqual(configurazione.soglie.punteggio_avviso, 60)
+        self.assertTrue(configurazione.notifiche.telegram_attivo)
+
+    def test_errore_chiaro_senza_tomllib(self):
+        from ollyia import config as modulo_config
+        cartella = tempfile.TemporaryDirectory()
+        self.addCleanup(cartella.cleanup)
+        percorso = Path(cartella.name) / "config.toml"
+        percorso.write_text('[[cripto]\nid = "bitcoin"', encoding="utf-8")
+
+        with mock.patch.object(modulo_config, "tomllib", None):
+            with self.assertRaises(ConfigError) as ctx:
+                carica(percorso)
+        self.assertIn("malformato", str(ctx.exception))

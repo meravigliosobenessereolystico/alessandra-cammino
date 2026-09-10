@@ -3,15 +3,28 @@
 from __future__ import annotations
 
 import os
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from ollyia import toml_minimo
+
+try:  # tomllib e' nella libreria standard dal Python 3.11
+    import tomllib
+except ImportError:  # i Mac arrivano con il 3.9: usiamo il lettore di riserva
+    tomllib = None
 
 CONFIG_NAMES = ("config.toml", "ollyia.toml")
 
 
 class ConfigError(RuntimeError):
     """Configurazione mancante o malformata."""
+
+
+def _leggi_toml(testo: str) -> dict:
+    """Legge il TOML con tomllib se c'e', altrimenti con il lettore di riserva."""
+    if tomllib is not None:
+        return tomllib.loads(testo)
+    return toml_minimo.carica(testo)
 
 
 @dataclass
@@ -124,8 +137,9 @@ def carica(percorso: str | os.PathLike | None = None) -> Config:
     """Legge il config.toml e restituisce un oggetto Config validato."""
     file_config = trova_config(percorso)
     try:
-        dati = tomllib.loads(file_config.read_text(encoding="utf-8"))
-    except tomllib.TOMLDecodeError as exc:
+        dati = _leggi_toml(file_config.read_text(encoding="utf-8"))
+    except (toml_minimo.ErroreToml, ValueError) as exc:
+        # TOMLDecodeError di tomllib eredita da ValueError, come ErroreToml.
         raise ConfigError(f"config.toml malformato ({file_config}): {exc}") from exc
 
     asset: list[Asset] = []
