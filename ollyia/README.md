@@ -163,6 +163,62 @@ Se ti arriva il messaggio di prova, è fatta.
 
 ---
 
+## Allarmi di prezzo
+
+Oltre agli avvisi automatici, puoi fissare tu dei livelli. Nel `config.toml`:
+
+```toml
+[[allarmi]]
+id = "venice-token"
+prezzo = 25.08
+direzione = "sotto"
+nota = "Fibonacci 38,2%: prima tranche"
+```
+
+- **direzione**: `"sotto"` avvisa quando il prezzo scende fino al livello,
+  `"sopra"` quando lo supera.
+- **modo** (facoltativo): `"tocco"` avvisa appena il prezzo ci arriva;
+  `"chiusura_settimanale"` solo se la settimana (domenica, ora UTC) chiude oltre.
+  La seconda serve per le conferme: un'ombra di un'ora non basta.
+- I prezzi sono **in dollari**, come su CoinGecko.
+
+Ogni allarme scatta **una volta sola**. Si riarma da solo quando il prezzo torna
+dall'altra parte del livello di almeno il 2%, così un prezzo che oscilla attorno
+al livello non ti manda un messaggio ogni quarto d'ora.
+
+Per vedere a che punto sono tutti:
+
+```bash
+python3 -m ollyia allarmi
+```
+
+Il controllo avviene quando gira la scansione: un'ombra rapidissima fra un
+controllo e l'altro può sfuggire. Con la sorveglianza sul Mac il controllo è
+ogni 15 minuti.
+
+## Sorveglianza automatica sul Mac
+
+Una volta configurato Telegram:
+
+```bash
+cd ~/ollyia
+bash strumenti/sorveglianza_mac.sh
+```
+
+Da quel momento, a Mac acceso: allarmi ogni 15 minuti, scansione completa con
+notizie ogni 2 ore. Per spegnerla: `bash strumenti/sorveglianza_mac.sh spegni`.
+
+> La cartella deve stare in `~/ollyia`, **non** sulla Scrivania né in Documenti
+> o Download: macOS impedisce ai programmi in background di leggere quelle
+> cartelle, e iCloud sposta i file che ci stanno dentro. Lo script controlla e
+> ti dice come spostarla.
+
+Se un giorno vedi l'errore sui certificati: apri **Applicazioni → Python 3.x**
+e fai doppio clic su **Install Certificates.command**. Capita con il Python
+scaricato da python.org.
+
+---
+
 ## Farlo girare da solo, a computer spento
 
 Il progetto include due automazioni per GitHub Actions, che eseguono OllyIA
@@ -213,14 +269,15 @@ ollyia/
 ├─ ollyia/
 │  ├─ cli.py                i comandi
 │  ├─ radar.py              orchestrazione: dati -> analisi -> avvisi
+│  ├─ allarmi.py            allarmi di prezzo scelti da te
 │  ├─ report.py             composizione del report
 │  ├─ formato.py            numeri leggibili
 │  ├─ state.py              memoria: non ripetere lo stesso avviso
 │  ├─ sources/              CoinGecko, Stooq/Yahoo, feed RSS
 │  ├─ analysis/             indicatori, motore a regole, radar notizie
 │  └─ notify/               Telegram, email
-├─ strumenti/               generatore dell'esempio
-└─ tests/                   97 test, girano senza rete
+├─ strumenti/               livelli.py, sorveglianza_mac.sh, generatore dell'esempio
+└─ tests/                   118 test, girano senza rete
 ```
 
 Per eseguire i test:

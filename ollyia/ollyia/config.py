@@ -70,6 +70,22 @@ class Notifiche:
     smtp_password_env: str = "SMTP_PASSWORD"
 
 
+DIREZIONI = ("sopra", "sotto")
+MODI = ("tocco", "chiusura_settimanale")
+
+
+@dataclass
+class Allarme:
+    """Un livello di prezzo da sorvegliare, in dollari."""
+
+    id: str
+    prezzo: float
+    direzione: str  # "sopra" o "sotto"
+    modo: str = "tocco"  # "tocco" o "chiusura_settimanale"
+    nota: str = ""
+    tipo: str = "cripto"
+
+
 @dataclass
 class Config:
     asset: list[Asset]
@@ -80,6 +96,7 @@ class Config:
     fuso_orario: str = "Europe/Rome"
     cartella_dati: Path = Path("dati")
     percorso: Path | None = None
+    allarmi: list[Allarme] = field(default_factory=list)
 
     @property
     def cripto(self) -> list[Asset]:
@@ -133,6 +150,39 @@ def _asset_da_dict(dati: dict, tipo: str) -> Asset:
     )
 
 
+def _allarme_da_dict(dati: dict, asset: list[Asset]) -> Allarme:
+    """Valida una voce [[allarmi]]: un errore qui deve essere chiaro, non muto."""
+    if "id" not in dati or "prezzo" not in dati or "direzione" not in dati:
+        raise ConfigError(f"allarme incompleto, servono id, prezzo e direzione: {dati}")
+    try:
+        prezzo = float(dati["prezzo"])
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"prezzo non numerico nell'allarme: {dati}") from exc
+    if prezzo <= 0:
+        raise ConfigError(f"il prezzo dell'allarme deve essere positivo: {dati}")
+
+    direzione = str(dati["direzione"]).lower()
+    if direzione not in DIREZIONI:
+        raise ConfigError(f"direzione '{direzione}' non valida, usa 'sopra' o 'sotto'")
+    modo = str(dati.get("modo", "tocco")).lower()
+    if modo not in MODI:
+        raise ConfigError(f"modo '{modo}' non valido, usa 'tocco' o 'chiusura_settimanale'")
+
+    identificativo = str(dati["id"])
+    # Il tipo si ricava dall'elenco degli asset; se l'asset non c'e', e' una cripto.
+    noto = next((a for a in asset if a.id.lower() == identificativo.lower()), None)
+    tipo = str(dati.get("tipo", noto.tipo if noto else "cripto"))
+
+    return Allarme(
+        id=identificativo,
+        prezzo=prezzo,
+        direzione=direzione,
+        modo=modo,
+        nota=str(dati.get("nota", "")),
+        tipo=tipo,
+    )
+
+
 def carica(percorso: str | os.PathLike | None = None) -> Config:
     """Legge il config.toml e restituisce un oggetto Config validato."""
     file_config = trova_config(percorso)
@@ -173,4 +223,5 @@ def carica(percorso: str | os.PathLike | None = None) -> Config:
         fuso_orario=str(generale.get("fuso_orario", "Europe/Rome")),
         cartella_dati=cartella,
         percorso=file_config,
+        allarmi=[_allarme_da_dict(v, asset) for v in dati.get("allarmi", [])],
     )

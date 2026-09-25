@@ -55,17 +55,25 @@ def invia(config: Config, testo: str) -> bool:
     token, chat = creds
 
     for pezzo in _spezza(testo):
+        messaggio = {
+            "chat_id": chat,
+            "text": pezzo,
+            "parse_mode": "Markdown",
+            "disable_web_page_preview": True,
+        }
         try:
-            post_json(
-                API.format(token=token),
-                {
-                    "chat_id": chat,
-                    "text": pezzo,
-                    "parse_mode": "Markdown",
-                    "disable_web_page_preview": True,
-                },
-            )
+            post_json(API.format(token=token), messaggio)
         except FetchError as exc:
-            log.error("invio Telegram fallito: %s", exc)
-            return False
+            # Il Markdown di Telegram rifiuta '_' e '*' spaiati, comuni negli
+            # indirizzi delle notizie: meglio un messaggio senza grassetti che nessuno.
+            if "parse" not in str(exc).lower() and "entit" not in str(exc).lower():
+                log.error("invio Telegram fallito: %s", exc)
+                return False
+            log.warning("Markdown rifiutato da Telegram, reinvio in testo semplice")
+            messaggio.pop("parse_mode")
+            try:
+                post_json(API.format(token=token), messaggio)
+            except FetchError as exc_semplice:
+                log.error("invio Telegram fallito anche in testo semplice: %s", exc_semplice)
+                return False
     return True

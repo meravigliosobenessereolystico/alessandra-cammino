@@ -35,7 +35,8 @@ class TestComandoScan(unittest.TestCase):
             feed_rss=[],
             cartella_dati=Path(self.cartella.name),
         )
-        self.args = argparse.Namespace(config=None, prova=False, senza_notizie=True)
+        self.args = argparse.Namespace(config=None, prova=False, senza_notizie=True,
+                                       solo_allarmi=False)
 
     def tearDown(self):
         self.cartella.cleanup()

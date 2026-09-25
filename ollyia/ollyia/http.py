@@ -11,6 +11,8 @@ import hashlib
 import json
 import logging
 import os
+import re
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -26,6 +28,18 @@ DEFAULT_RETRIES = 3
 
 class FetchError(RuntimeError):
     """Il dato non e' stato recuperato (rete, HTTP, o limite di richieste)."""
+
+
+AVVISO_CERTIFICATI = (
+    "Python non trova i certificati di sicurezza. Sul Mac, con il Python "
+    "scaricato da python.org, apri la cartella Applicazioni > Python 3.x e fai "
+    "doppio clic su 'Install Certificates.command', poi riprova."
+)
+
+
+def _certificati_mancanti(exc: BaseException) -> bool:
+    motivo = getattr(exc, "reason", exc)
+    return isinstance(motivo, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(exc)
 
 
 def _cache_path(cache_dir: Path, url: str) -> Path:
@@ -85,6 +99,9 @@ def fetch(
                 break
             log.warning("HTTP %s su %s (tentativo %s)", exc.code, url, attempt + 1)
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            if _certificati_mancanti(exc):
+                # Riprovare non serve: e' un problema di installazione, non di rete.
+                raise FetchError(AVVISO_CERTIFICATI) from exc
             last_error = exc
             log.warning("rete KO su %s (tentativo %s): %s", url, attempt + 1, exc)
         else:
@@ -110,6 +127,11 @@ def fetch_json(url: str, **kwargs) -> dict | list:
         raise FetchError(f"risposta non JSON da {url}: {exc}") from exc
 
 
+def _senza_segreti(url: str) -> str:
+    """Oscura il token dei bot Telegram: un messaggio d'errore finisce nei log."""
+    return re.sub(r"/bot[^/]+/", "/bot***/", url)
+
+
 def post_json(url: str, payload: dict, *, timeout: int = DEFAULT_TIMEOUT) -> dict:
     """POST JSON, usato per l'invio degli avvisi (Telegram)."""
     data = json.dumps(payload).encode("utf-8")
@@ -124,9 +146,11 @@ def post_json(url: str, payload: dict, *, timeout: int = DEFAULT_TIMEOUT) -> dic
             return json.loads(response.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
-        raise FetchError(f"POST {url} fallito ({exc.code}): {detail}") from exc
+        raise FetchError(f"POST {_senza_segreti(url)} fallito ({exc.code}): {detail}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise FetchError(f"POST {url} fallito: {exc}") from exc
+        if _certificati_mancanti(exc):
+            raise FetchError(AVVISO_CERTIFICATI) from exc
+        raise FetchError(f"POST {_senza_segreti(url)} fallito: {exc}") from exc
 
 
 def default_cache_dir() -> Path:

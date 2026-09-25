@@ -42,6 +42,10 @@ class Stato:
     def segna(self, chiave: str) -> None:
         self.inviati[chiave] = time.time()
 
+    def rimuovi(self, chiave: str) -> None:
+        """Dimentica una chiave: il prossimo avviso con quella chiave ripartira'."""
+        self.inviati.pop(chiave, None)
+
     def salva(self) -> None:
         limite = time.time() - GIORNI_CONSERVAZIONE * 86400
         self.inviati = {k: v for k, v in self.inviati.items() if v >= limite}

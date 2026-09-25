@@ -48,7 +48,27 @@ def _sezione_asset(titolo: str, elenco: list[Analisi]) -> list[str]:
     return righe
 
 
-def markdown(risultato: Risultato, *, esteso: bool = True) -> str:
+def _sezione_allarmi(esiti) -> list[str]:
+    if not esiti:
+        return []
+    righe = ["## Allarmi di prezzo", ""]
+    for e in esiti:
+        a = e.allarme
+        tipo = " (chiusura settimanale)" if a.modo == "chiusura_settimanale" else ""
+        if e.errore:
+            righe.append(f"- ⚠️ {e.nome} {a.direzione} {fmt_prezzo(a.prezzo, '$')}{tipo}: {e.errore}")
+            continue
+        stato = "**SCATTATO**" if e.scattato else (
+            f"manca {e.distanza:+.1f}%" if e.distanza is not None else "n/d")
+        nota = f" — {a.nota}" if a.nota else ""
+        righe.append(f"- {'🔔' if e.scattato else '·'} **{e.nome}** {a.direzione} "
+                     f"{fmt_prezzo(a.prezzo, '$')}{tipo}: ora {fmt_prezzo(e.prezzo_attuale, '$')}, "
+                     f"{stato}{nota}")
+    righe.append("")
+    return righe
+
+
+def markdown(risultato: Risultato, *, esteso: bool = True, allarmi=None) -> str:
     """Report completo in Markdown."""
     righe = [
         f"# OllyIA — radar del {risultato.momento.strftime('%d/%m/%Y %H:%M')}",
@@ -67,6 +87,7 @@ def markdown(risultato: Risultato, *, esteso: bool = True) -> str:
     else:
         righe += ["## Da guardare subito", "", "Niente sopra le soglie impostate.", ""]
 
+    righe += _sezione_allarmi(allarmi)
     righe += _sezione_asset("Cripto", risultato.cripto)
     righe += _sezione_asset("Azioni", risultato.azioni)
 
@@ -127,9 +148,9 @@ def sintesi_avvisi(risultato: Risultato, limite: int = 6) -> str:
     return "\n".join(righe)
 
 
-def html(risultato: Risultato) -> str:
+def html(risultato: Risultato, allarmi=None) -> str:
     """Versione HTML del report, per email o per aprirla nel browser."""
-    corpo = html_mod.escape(markdown(risultato))
+    corpo = html_mod.escape(markdown(risultato, allarmi=allarmi))
     return (
         "<!doctype html><html lang='it'><head><meta charset='utf-8'>"
         "<title>OllyIA</title><style>"

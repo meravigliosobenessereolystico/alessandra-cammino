@@ -2,7 +2,8 @@
 
 Comandi:
   init          crea il file di configurazione
-  scan          analisi + invio avvisi (da mettere in automatico)
+  scan          analisi + allarmi + invio avvisi (da mettere in automatico)
+  allarmi       stato degli allarmi di prezzo
   report        report completo su file, video e notifica
   news          solo radar notizie
   prova-invio   verifica che Telegram/email funzionino
@@ -13,13 +14,17 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-from ollyia import APP_NAME, DISCLAIMER, __version__, report as composizione
+from ollyia import APP_NAME, DISCLAIMER, __version__, allarmi, report as composizione
 from ollyia.config import Config, ConfigError, carica
+from ollyia.formato import prezzo as fmt
+from ollyia.http import default_cache_dir
 from ollyia.modello import CONFIG_ESEMPIO
 from ollyia.notify import invia
-from ollyia.radar import esegui
+from ollyia.radar import Avviso, Risultato, esegui
 from ollyia.state import Stato
 
 log = logging.getLogger("ollyia")
@@ -54,10 +59,14 @@ def _carica(args: argparse.Namespace) -> Config:
 def comando_scan(args: argparse.Namespace) -> int:
     """Analisi periodica: manda solo cio' che non e' gia' stato mandato."""
     config = _carica(args)
-    risultato = esegui(config, con_notizie=not args.senza_notizie)
+    if args.solo_allarmi:
+        # Controllo leggero, pensato per girare spesso: niente analisi ne' notizie.
+        risultato = Risultato(momento=datetime.now(ZoneInfo(config.fuso_orario)))
+    else:
+        risultato = esegui(config, con_notizie=not args.senza_notizie)
 
     stato = Stato(config.cartella_dati / "stato.json")
-    nuovi = []
+    nuovi = _allarmi_scattati(config, stato)
     for avviso in risultato.avvisi:
         chiave = Stato.chiave(avviso.chiave)
         if stato.gia_inviato(chiave):
@@ -91,17 +100,68 @@ def comando_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _allarmi_scattati(config: Config, stato: Stato) -> list[Avviso]:
+    """Allarmi di prezzo da mandare adesso, con la memoria che evita le ripetizioni."""
+    scattati: list[Avviso] = []
+    for esito in allarmi.valuta(config, default_cache_dir()):
+        if esito.errore or not esito.chiave:
+            continue
+        chiave = Stato.chiave(esito.chiave)
+        if esito.scattato:
+            if not stato.gia_inviato(chiave):
+                scattati.append(Avviso(
+                    chiave=esito.chiave,
+                    titolo=esito.titolo,
+                    dettaglio=esito.allarme.nota,
+                    priorita=100,
+                    tipo="allarme",
+                ))
+            # Rinfrescata anche se gia' inviata: finche' la condizione regge,
+            # la memoria non deve scadere e rimandare lo stesso messaggio.
+            stato.segna(chiave)
+        elif esito.riarmabile:
+            stato.rimuovi(chiave)
+    return scattati
+
+
+def comando_allarmi(args: argparse.Namespace) -> int:
+    """Mostra a che punto e' ogni allarme, senza mandare nulla."""
+    config = _carica(args)
+    if not config.allarmi:
+        print("Nessun allarme configurato: aggiungi dei blocchi [[allarmi]] in config.toml.")
+        return 0
+
+    for esito in allarmi.valuta(config, default_cache_dir()):
+        a = esito.allarme
+        tipo = "chiusura settimanale" if a.modo == "chiusura_settimanale" else "tocco"
+        intestazione = f"{esito.nome} {a.direzione} {fmt(a.prezzo, '$')} [{tipo}]"
+        if esito.errore:
+            print(f"⚠️  {intestazione}: {esito.errore}")
+            continue
+        segno = "🔔" if esito.scattato else "· "
+        distanza = f"{esito.distanza:+.1f}%" if esito.distanza is not None else "n/d"
+        condizione = "SCATTATO" if esito.scattato else f"manca {distanza}"
+        print(f"{segno} {intestazione}")
+        print(f"     prezzo attuale {fmt(esito.prezzo_attuale, '$')} — {condizione}")
+        if a.modo == "chiusura_settimanale":
+            print(f"     {esito.riferimento}: {fmt(esito.valore, '$')}")
+        if a.nota:
+            print(f"     {a.nota}")
+    return 0
+
+
 def comando_report(args: argparse.Namespace) -> int:
     """Report completo: sempre generato, anche senza avvisi."""
     config = _carica(args)
     risultato = esegui(config, con_notizie=not args.senza_notizie, ore_notizie=args.ore)
 
-    testo = composizione.markdown(risultato)
+    esiti = allarmi.valuta(config, default_cache_dir())
+    testo = composizione.markdown(risultato, allarmi=esiti)
     nome = f"report-{risultato.momento.strftime('%Y-%m-%d')}"
     percorso_md = config.cartella_dati / f"{nome}.md"
     percorso_html = config.cartella_dati / f"{nome}.html"
     percorso_md.write_text(testo, encoding="utf-8")
-    percorso_html.write_text(composizione.html(risultato), encoding="utf-8")
+    percorso_html.write_text(composizione.html(risultato, allarmi=esiti), encoding="utf-8")
 
     print(testo)
     print(f"\n[salvato in {percorso_md} e {percorso_html}]", file=sys.stderr)
@@ -159,7 +219,12 @@ def costruisci_parser() -> argparse.ArgumentParser:
     p_scan = sotto.add_parser("scan", help="analizza e manda solo gli avvisi nuovi")
     p_scan.add_argument("--prova", action="store_true", help="mostra senza inviare")
     p_scan.add_argument("--senza-notizie", action="store_true")
+    p_scan.add_argument("--solo-allarmi", action="store_true",
+                        help="controlla solo gli allarmi di prezzo (veloce)")
     p_scan.set_defaults(funzione=comando_scan)
+
+    p_allarmi = sotto.add_parser("allarmi", help="stato degli allarmi di prezzo")
+    p_allarmi.set_defaults(funzione=comando_allarmi)
 
     p_report = sotto.add_parser("report", help="report completo su file e a schermo")
     p_report.add_argument("--invia", action="store_true", help="manda anche la sintesi")

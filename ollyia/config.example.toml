@@ -67,6 +67,20 @@ variazione_24h = 8.0       # variazione percentuale in 24h che fa scattare l'avv
 finestra_breakout = 20     # giorni per il calcolo di massimi e minimi di riferimento
 
 # ------------------------------------------------------------
+# ALLARMI DI PREZZO (in dollari)
+# direzione: "sotto" = avvisa quando il prezzo scende fino al livello
+#            "sopra" = avvisa quando il prezzo lo supera
+# modo:      "tocco" (predefinito) = appena il prezzo ci arriva
+#            "chiusura_settimanale" = solo se la settimana chiude oltre
+# Togli il cancelletto davanti alle righe per attivarne uno.
+# ------------------------------------------------------------
+# [[allarmi]]
+# id = "bitcoin"
+# prezzo = 100000
+# direzione = "sotto"
+# nota = "perche' questo livello conta per me"
+
+# ------------------------------------------------------------
 # NOTIZIE
 # ------------------------------------------------------------
 [notizie]

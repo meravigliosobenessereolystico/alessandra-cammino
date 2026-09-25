@@ -108,13 +108,33 @@ def serie_storica(
     di chiusura, che e' anche la definizione piu' solida e meno esposta ai
     falsi segnali di giornata.
     """
-    dati = fetch_json(
+    dati = _market_chart(id_moneta, giorni, valuta, cache_dir)
+    return costruisci_serie(dati, id_moneta, nome, valuta)
+
+
+def _market_chart(id_moneta: str, giorni: int, valuta: str, cache_dir: Path | None) -> dict:
+    """Unica richiesta a /market_chart: serie e punti grezzi condividono la cache."""
+    return fetch_json(
         f"{BASE}/coins/{id_moneta}/market_chart",
         params={"vs_currency": valuta, "days": giorni},
         cache_dir=cache_dir,
         cache_ttl=TTL_STORICO,
     )
-    return costruisci_serie(dati, id_moneta, nome, valuta)
+
+
+def punti_grezzi(
+    id_moneta: str, *, giorni: int = 365, valuta: str = "usd", cache_dir: Path | None = None
+) -> list[tuple[float, float]]:
+    """Coppie (timestamp in millisecondi, prezzo) cosi' come arrivano da CoinGecko.
+
+    La serie giornaliera tiene un solo valore per data e perde il punto delle
+    00:00 UTC del giorno in corso; per la chiusura settimanale serve proprio
+    quello, quindi qui i punti restano intatti.
+    """
+    dati = _market_chart(id_moneta, giorni, valuta, cache_dir)
+    if not isinstance(dati, dict) or "prices" not in dati:
+        raise FetchError(f"risposta inattesa da CoinGecko /market_chart per {id_moneta}")
+    return [(float(t), float(v)) for t, v in (p for p in dati["prices"] if len(p) == 2)]
 
 
 def in_tendenza(*, cache_dir: Path | None = None) -> list[dict]:
